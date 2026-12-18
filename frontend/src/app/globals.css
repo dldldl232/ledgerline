@@ -11,6 +11,9 @@
   --up: #3ecf8e;
   --down: #f07167;
   --accent: #e0b84a;
+  --font-display: "Newsreader", Georgia, serif;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 }
 
 html,
