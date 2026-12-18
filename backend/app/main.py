@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_db, init_db
 from app.schemas import ExplainRequest, ImportResult, PriceSeriesResponse, SeriesStats
-from app.services.explain import stream_openai_explanation
+from app.services.explain import explanation_source, stream_openai_explanation
 from app.services.import_prices import import_historical_prices
 from app.services.prices import compute_stats, query_prices
 
@@ -90,6 +90,7 @@ async def explain_stream(
 
     series = query_prices(db, symbol=body.symbol, start=body.start, end=body.end)
     stats = compute_stats(series)
+    source = explanation_source()
 
     async def event_generator():
         async for chunk in stream_openai_explanation(stats=stats, points=series.points):
@@ -105,5 +106,7 @@ async def explain_stream(
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
+            # openai when OPENAI_API_KEY is set; may still fall back on API errors
+            "X-Explanation-Source": source,
         },
     )

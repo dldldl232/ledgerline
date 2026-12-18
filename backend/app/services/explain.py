@@ -101,19 +101,21 @@ async def stream_text_chunks(
             await asyncio.sleep(delay_s)
 
 
-async def stream_openai_explanation(
+def explanation_source(settings: Settings | None = None) -> str:
+    """Return 'openai' when OPENAI_API_KEY is configured, else 'fallback'."""
+    cfg = settings or get_settings()
+    return "openai" if cfg.openai_api_key else "fallback"
+
+
+def build_openai_payload(
     *,
     stats: SeriesStats,
     points: list[PricePointOut],
     settings: Settings | None = None,
-) -> AsyncIterator[str]:
+) -> dict[str, Any]:
+    """Build the Chat Completions body. System prompt stays descriptive-only."""
     cfg = settings or get_settings()
-    if not cfg.openai_api_key:
-        async for chunk in stream_text_chunks(build_fallback_narrative(stats, points)):
-            yield chunk
-        return
-
-    payload: dict[str, Any] = {
+    return {
         "model": cfg.openai_model,
         "stream": True,
         "messages": [
@@ -125,6 +127,27 @@ async def stream_openai_explanation(
         ],
         "temperature": 0.3,
     }
+
+
+async def stream_openai_explanation(
+    *,
+    stats: SeriesStats,
+    points: list[PricePointOut],
+    settings: Settings | None = None,
+) -> AsyncIterator[str]:
+    """Stream explanation chunks from OpenAI when OPENAI_API_KEY is set.
+
+    Env var: OPENAI_API_KEY (required for live model streaming).
+    Optional: OPENAI_MODEL (default gpt-4o-mini).
+    Without a key, streams a deterministic descriptive fallback.
+    """
+    cfg = settings or get_settings()
+    if not cfg.openai_api_key:
+        async for chunk in stream_text_chunks(build_fallback_narrative(stats, points)):
+            yield chunk
+        return
+
+    payload = build_openai_payload(stats=stats, points=points, settings=cfg)
 
     try:
         async with httpx.AsyncClient(timeout=60.0) as client:

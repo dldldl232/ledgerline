@@ -27,17 +27,30 @@ Host ports default to **3000 / 8001 / 5433** so they do not clash with other loc
 
 In the UI, click **Import 365d history**, set a date window, then **Explain window**.
 
-### LLM key
+### LLM key (`OPENAI_API_KEY`)
 
-Without `OPENAI_API_KEY`, `/api/explain/stream` still works: it streams a deterministic narration built from the filtered stats/sample points (chunked SSE).
+| Env var | Required | Default | Purpose |
+|---------|----------|---------|---------|
+| `OPENAI_API_KEY` | for live model streaming | _(empty)_ | OpenAI Chat Completions auth |
+| `OPENAI_MODEL` | no | `gpt-4o-mini` | Model id for `/api/explain/stream` |
+
+Without `OPENAI_API_KEY`, `/api/explain/stream` still works: it streams a deterministic narration built from the filtered stats/sample points (chunked SSE). Response header `X-Explanation-Source` is `fallback` or `openai`.
 
 To use a real model:
 
 ```bash
-# .env
+# .env (never commit real keys)
 OPENAI_API_KEY=sk-...
 OPENAI_MODEL=gpt-4o-mini
 docker compose up --build api
+```
+
+Live stream smoke check (prints a short redacted snippet; no secrets):
+
+```bash
+cd backend
+export OPENAI_API_KEY=sk-...   # or rely on Cloud Agent / shell env
+PYTHONPATH=. python scripts/verify_openai_stream.py --out /tmp/openai-snippet.txt
 ```
 
 The system prompt forbids trading advice; the user prompt includes only the current window’s stats and sample closes.
