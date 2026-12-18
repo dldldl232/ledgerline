@@ -70,6 +70,19 @@ The system prompt forbids trading advice; the user prompt includes only the curr
 | `SCHEDULED_IMPORT_HOUR_UTC` | `6` | UTC hour for daily enqueue |
 | `SCHEDULED_IMPORT_DAYS` | `365` | Days fetched on schedule |
 
+### Rate limits + OpenAI request budget
+
+| Env var | Default | Purpose |
+|---------|---------|---------|
+| `RATE_LIMIT_ENABLED` | `true` | Per-IP API rate limits |
+| `RATE_LIMIT_REQUESTS_PER_MINUTE` | `60` | General API RPM (0 disables) |
+| `RATE_LIMIT_EXPLAIN_PER_MINUTE` | `6` | `/api/explain/*` RPM |
+| `RATE_LIMIT_IMPORT_PER_MINUTE` | `3` | `/api/import*` RPM |
+| `OPENAI_MAX_REQUESTS_PER_DAY` | `50` | App-level OpenAI call cap/day (0 disables) |
+| `OPENAI_MAX_REQUESTS_PER_MONTH` | `400` | App-level OpenAI call cap/month |
+
+Over-limit API calls return **429**. Exhausted OpenAI budget uses the deterministic fallback narration (no OpenAI request). Also set a separate usage limit in the OpenAI dashboard.
+
 ## Local development
 
 ### Database + Redis

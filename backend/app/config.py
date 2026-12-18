@@ -21,6 +21,16 @@ class Settings(BaseSettings):
     scheduled_import_hour_utc: int = 6
     scheduled_import_days: int = 365
 
+    # Application rate limits (per client IP). Set any limit to 0 to disable that bucket.
+    rate_limit_enabled: bool = True
+    rate_limit_requests_per_minute: int = 60
+    rate_limit_explain_per_minute: int = 6
+    rate_limit_import_per_minute: int = 3
+
+    # OpenAI request budgets (app-level; separate from OpenAI dashboard $ limits).
+    # Set to 0 to disable that window. Exhausted budget → deterministic fallback.
+    openai_max_requests_per_day: int = 50
+    openai_max_requests_per_month: int = 400
 
 
 @lru_cache
