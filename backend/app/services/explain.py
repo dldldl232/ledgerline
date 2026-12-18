@@ -10,6 +10,7 @@ import httpx
 
 from app.config import Settings, get_settings
 from app.schemas import PricePointOut, SeriesStats
+from app.services.limits import consume_openai_request
 
 SYSTEM_PROMPT = (
     "You are a descriptive market data narrator for Ledgerline. "
@@ -169,6 +170,15 @@ async def stream_openai_explanation(
 
     if not cfg.openai_api_key:
         async for chunk in _fallback("OPENAI_API_KEY is not set"):
+            yield chunk
+        return
+
+    budget = consume_openai_request(settings=cfg)
+    if not budget.allowed:
+        async for chunk in _fallback(
+            "OpenAI request budget exhausted "
+            f"(day/month limits; retry after ~{budget.retry_after}s)"
+        ):
             yield chunk
         return
 

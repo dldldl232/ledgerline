@@ -28,14 +28,19 @@ from app.models import PricePoint  # noqa: E402
 @pytest.fixture()
 def fake_redis() -> Generator[fakeredis.FakeRedis, None, None]:
     client = fakeredis.FakeRedis(decode_responses=True)
+    from app.services.limits import reset_memory_limits_for_tests
+
+    reset_memory_limits_for_tests()
     with (
         patch("app.services.cache.redis_from_settings", return_value=client),
         patch("app.services.jobs.redis_from_settings", return_value=client),
+        patch("app.services.limits.redis_from_settings", return_value=client),
         patch("app.services.redis_client.redis_from_settings", return_value=client),
         patch("app.services.redis_client.get_redis", return_value=client),
     ):
         yield client
     client.flushdb()
+    reset_memory_limits_for_tests()
 
 
 @pytest.fixture()

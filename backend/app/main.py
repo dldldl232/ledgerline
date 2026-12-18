@@ -3,10 +3,11 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import date
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.config import get_settings
 from app.db import get_db, init_db
@@ -22,6 +23,7 @@ from app.services.cache import get_cached_prices
 from app.services.explain import explanation_source, stream_openai_explanation
 from app.services.import_prices import import_historical_prices
 from app.services.jobs import enqueue_import_job, get_job, job_to_status
+from app.services.limits import check_api_rate_limit, client_ip_from_headers
 from app.services.prices import compute_stats, query_prices
 
 
@@ -39,6 +41,41 @@ app = FastAPI(
 
 settings = get_settings()
 origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
+
+
+class RateLimitMiddleware(BaseHTTPMiddleware):
+    """Per-IP application rate limits (general + stricter explain/import)."""
+
+    async def dispatch(self, request: Request, call_next):
+        path = request.url.path
+        if path == "/health" or request.method == "OPTIONS":
+            return await call_next(request)
+
+        ip = client_ip_from_headers(
+            {k.lower(): v for k, v in request.headers.items()},
+            fallback=request.client.host if request.client else "unknown",
+        )
+        limited = check_api_rate_limit(ip=ip, path=path)
+        if limited is not None:
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "detail": "Rate limit exceeded. Try again later.",
+                    "limit": limited.limit,
+                    "retry_after": limited.retry_after,
+                },
+                headers={
+                    "Retry-After": str(limited.retry_after or 60),
+                    "X-RateLimit-Limit": str(limited.limit),
+                    "X-RateLimit-Remaining": "0",
+                    "X-RateLimit-Reset": str(limited.reset_at),
+                },
+            )
+        return await call_next(request)
+
+
+# Add RateLimit first (inner), CORS last (outer) so 429 responses still get CORS headers.
+app.add_middleware(RateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins or ["*"],
