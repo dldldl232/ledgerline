@@ -12,7 +12,7 @@ from app.config import Settings, get_settings
 from app.schemas import PricePointOut, SeriesStats
 
 SYSTEM_PROMPT = (
-    "You are a descriptive market data narrator for a crypto price dashboard. "
+    "You are a descriptive market data narrator for Ledgerline. "
     "Explain only the statistics and price points provided in the user message. "
     "Be factual and concise. "
     "Do NOT give trading recommendations, buy/sell advice, price targets, "

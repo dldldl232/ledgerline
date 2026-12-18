@@ -1,1 +1,1 @@
-"""Crypto price dashboard API."""
+"""Ledgerline API."""

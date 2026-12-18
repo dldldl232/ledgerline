@@ -1,4 +1,4 @@
-# Ledgerline — AI crypto price dashboard
+# Ledgerline
 
 Independent day-one project: import public **BTC-USD** history into PostgreSQL, chart a date window, and stream a **descriptive** LLM narration grounded only in the visible series. No trading recommendations.
 

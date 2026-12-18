@@ -23,7 +23,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="Crypto Price Dashboard API",
+    title="Ledgerline API",
     version="0.1.0",
     lifespan=lifespan,
 )
