@@ -12,6 +12,7 @@ from app.models import PricePoint
 from app.schemas import PricePointOut, SeriesStats
 from app.services.explain import (
     SYSTEM_PROMPT,
+    OpenAIUnavailableError,
     build_openai_payload,
     build_user_prompt,
     explanation_source,
@@ -116,16 +117,139 @@ async def test_stream_openai_explanation_parses_sse_deltas() -> None:
         def stream(self, *args, **kwargs):
             return FakeResponse()
 
+    source_out: list[str] = []
     with patch("app.services.explain.httpx.AsyncClient", FakeClient):
         chunks: list[str] = []
         async for chunk in stream_openai_explanation(
-            stats=_sample_stats(), points=_sample_points(), settings=settings
+            stats=_sample_stats(),
+            points=_sample_points(),
+            settings=settings,
+            require_openai=True,
+            source_out=source_out,
         ):
             chunks.append(chunk)
 
     text = "".join(chunks)
+    assert source_out == ["openai"]
     assert "Over the window " in text
     assert "BTC-USD rose descriptively." in text
+
+
+@pytest.mark.asyncio
+async def test_require_openai_fails_without_key() -> None:
+    settings = Settings(
+        database_url="sqlite+pysqlite:///:memory:",
+        openai_api_key=None,
+    )
+    with pytest.raises(OpenAIUnavailableError, match="OPENAI_API_KEY"):
+        async for _ in stream_openai_explanation(
+            stats=_sample_stats(),
+            points=_sample_points(),
+            settings=settings,
+            require_openai=True,
+        ):
+            pass
+
+
+@pytest.mark.asyncio
+async def test_require_openai_fails_on_http_error_fallback() -> None:
+    """Successful verify must not accept deterministic fallback after upstream errors."""
+    settings = Settings(
+        database_url="sqlite+pysqlite:///:memory:",
+        openai_api_key="sk-test",
+        openai_model="gpt-4o-mini",
+    )
+
+    class FakeResponse:
+        status_code = 500
+
+        async def aread(self):
+            return b"internal error"
+
+        async def aiter_lines(self):
+            if False:
+                yield ""
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        def stream(self, *args, **kwargs):
+            return FakeResponse()
+
+    with patch("app.services.explain.httpx.AsyncClient", FakeClient):
+        with pytest.raises(OpenAIUnavailableError, match="HTTP 500"):
+            async for _ in stream_openai_explanation(
+                stats=_sample_stats(),
+                points=_sample_points(),
+                settings=settings,
+                require_openai=True,
+            ):
+                pass
+
+
+@pytest.mark.asyncio
+async def test_http_error_without_require_uses_fallback() -> None:
+    settings = Settings(
+        database_url="sqlite+pysqlite:///:memory:",
+        openai_api_key="sk-test",
+        openai_model="gpt-4o-mini",
+    )
+
+    class FakeResponse:
+        status_code = 503
+
+        async def aread(self):
+            return b"unavailable"
+
+        async def aiter_lines(self):
+            if False:
+                yield ""
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        def stream(self, *args, **kwargs):
+            return FakeResponse()
+
+    source_out: list[str] = []
+    with patch("app.services.explain.httpx.AsyncClient", FakeClient):
+        chunks: list[str] = []
+        async for chunk in stream_openai_explanation(
+            stats=_sample_stats(),
+            points=_sample_points(),
+            settings=settings,
+            source_out=source_out,
+        ):
+            chunks.append(chunk)
+
+    assert source_out == ["fallback"]
+    assert "BTC-USD" in "".join(chunks)
 
 
 def test_explain_stream_sets_openai_source_header(
