@@ -29,7 +29,7 @@ jobs:
           pip install -r requirements.txt
       - name: Run pytest
         env:
-          DATABASE_URL: sqlite+pysqlite:///:memory:
+          DATABASE_URL: "sqlite+pysqlite:///:memory:"
         run: PYTHONPATH=. pytest -q
 
   frontend:
@@ -53,5 +53,5 @@ jobs:
         run: npm run lint
       - name: Build
         env:
-          NEXT_PUBLIC_API_BASE_URL: http://localhost:8001
+          NEXT_PUBLIC_API_BASE_URL: "http://localhost:8001"
         run: npm run build
