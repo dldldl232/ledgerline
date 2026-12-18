@@ -76,13 +76,15 @@ def test_explain_stream_fallback(
         settings.openai_model = "gpt-4o-mini"
         settings_mock.return_value = settings
 
-        with client.stream(
-            "POST",
-            "/api/explain/stream",
-            json={"start": "2024-01-01", "end": "2024-01-10", "symbol": "BTC-USD"},
-        ) as response:
-            assert response.status_code == 200
-            text = "".join(response.iter_text())
+        with patch("app.main.explanation_source", return_value="fallback"):
+            with client.stream(
+                "POST",
+                "/api/explain/stream",
+                json={"start": "2024-01-01", "end": "2024-01-10", "symbol": "BTC-USD"},
+            ) as response:
+                assert response.status_code == 200
+                assert response.headers.get("x-explanation-source") == "fallback"
+                text = "".join(response.iter_text())
 
     assert "data:" in text
     assert "[DONE]" in text
