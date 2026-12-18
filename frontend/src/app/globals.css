@@ -1,0 +1,85 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg0: #081018;
+  --bg1: #0f1a2c;
+  --line: rgba(232, 238, 247, 0.1);
+  --text: #e8eef7;
+  --muted: #8fa0b8;
+  --up: #3ecf8e;
+  --down: #f07167;
+  --accent: #e0b84a;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  color: var(--text);
+  background:
+    radial-gradient(1200px 600px at 12% -10%, rgba(224, 184, 74, 0.14), transparent 55%),
+    radial-gradient(900px 500px at 88% 0%, rgba(62, 207, 142, 0.1), transparent 50%),
+    linear-gradient(165deg, var(--bg0), var(--bg1) 55%, #0a1422);
+  background-attachment: fixed;
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulse-line {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.55s ease-out both;
+}
+
+.animate-fade-up-delay {
+  animation: fade-up 0.7s ease-out 0.12s both;
+}
+
+.animate-fade-up-delay-2 {
+  animation: fade-up 0.75s ease-out 0.22s both;
+}
+
+.loading-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(232, 238, 247, 0.04),
+    rgba(232, 238, 247, 0.12),
+    rgba(232, 238, 247, 0.04)
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+.chart-glow {
+  filter: drop-shadow(0 0 18px rgba(62, 207, 142, 0.18));
+}
