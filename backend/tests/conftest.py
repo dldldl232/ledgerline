@@ -3,7 +3,9 @@ from __future__ import annotations
 import os
 from collections.abc import Generator
 from datetime import date
+from unittest.mock import patch
 
+import fakeredis
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -12,6 +14,7 @@ from sqlalchemy.pool import StaticPool
 
 # Use in-memory SQLite for tests before app imports engine
 os.environ["DATABASE_URL"] = "sqlite+pysqlite:///:memory:"
+os.environ["REDIS_URL"] = "redis://localhost:6379/15"
 
 from app.config import get_settings  # noqa: E402
 
@@ -20,6 +23,19 @@ get_settings.cache_clear()
 from app.db import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import PricePoint  # noqa: E402
+
+
+@pytest.fixture()
+def fake_redis() -> Generator[fakeredis.FakeRedis, None, None]:
+    client = fakeredis.FakeRedis(decode_responses=True)
+    with (
+        patch("app.services.cache.redis_from_settings", return_value=client),
+        patch("app.services.jobs.redis_from_settings", return_value=client),
+        patch("app.services.redis_client.redis_from_settings", return_value=client),
+        patch("app.services.redis_client.get_redis", return_value=client),
+    ):
+        yield client
+    client.flushdb()
 
 
 @pytest.fixture()
@@ -41,7 +57,10 @@ def db_session() -> Generator[Session, None, None]:
 
 
 @pytest.fixture()
-def client(db_session: Session) -> Generator[TestClient, None, None]:
+def client(
+    db_session: Session, fake_redis: fakeredis.FakeRedis
+) -> Generator[TestClient, None, None]:
+    del fake_redis  # ensure fixture is active for API tests
     def override_get_db() -> Generator[Session, None, None]:
         yield db_session
 

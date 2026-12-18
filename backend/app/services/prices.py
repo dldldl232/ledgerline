@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models import PricePoint
 from app.schemas import PricePointOut, PriceSeriesResponse, SeriesStats
+from app.services.cache import get_cached_prices, set_cached_prices
 
 
 def query_prices(
@@ -18,9 +19,18 @@ def query_prices(
     symbol: str | None = None,
     start: date | None = None,
     end: date | None = None,
+    use_cache: bool = True,
+    redis_client=None,
 ) -> PriceSeriesResponse:
     cfg = get_settings()
     symbol = symbol or cfg.asset_symbol
+
+    if use_cache:
+        cached = get_cached_prices(
+            symbol=symbol, start=start, end=end, client=redis_client, settings=cfg
+        )
+        if cached is not None:
+            return cached
 
     stmt = select(PricePoint).where(PricePoint.symbol == symbol)
     if start is not None:
@@ -34,13 +44,19 @@ def query_prices(
         PricePointOut(date=row.price_date, price=row.close_price, symbol=row.symbol)
         for row in rows
     ]
-    return PriceSeriesResponse(
+    series = PriceSeriesResponse(
         symbol=symbol,
         start=points[0].date if points else None,
         end=points[-1].date if points else None,
         count=len(points),
         points=points,
     )
+
+    if use_cache:
+        set_cached_prices(
+            series, start=start, end=end, client=redis_client, settings=cfg
+        )
+    return series
 
 
 def compute_stats(series: PriceSeriesResponse) -> SeriesStats:

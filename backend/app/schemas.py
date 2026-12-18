@@ -44,3 +44,22 @@ class ExplainRequest(BaseModel):
     start: date | None = None
     end: date | None = None
     symbol: str = Field(default="BTC-USD")
+
+
+class ImportJobAccepted(BaseModel):
+    job_id: str
+    status: str
+    days: int
+
+
+class ImportJobStatus(BaseModel):
+    job_id: str
+    status: str
+    days: int
+    attempts: int
+    max_attempts: int
+    error: str | None = None
+    result: ImportResult | None = None
+    created_at: str | None = None
+    started_at: str | None = None
+    finished_at: str | None = None

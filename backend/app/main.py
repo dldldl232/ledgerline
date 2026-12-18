@@ -3,16 +3,25 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import date
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db, init_db
-from app.schemas import ExplainRequest, ImportResult, PriceSeriesResponse, SeriesStats
+from app.schemas import (
+    ExplainRequest,
+    ImportJobAccepted,
+    ImportJobStatus,
+    ImportResult,
+    PriceSeriesResponse,
+    SeriesStats,
+)
+from app.services.cache import get_cached_prices
 from app.services.explain import explanation_source, stream_openai_explanation
 from app.services.import_prices import import_historical_prices
+from app.services.jobs import enqueue_import_job, get_job, job_to_status
 from app.services.prices import compute_stats, query_prices
 
 
@@ -24,7 +33,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Ledgerline API",
-    version="0.1.0",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
@@ -44,19 +53,39 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/api/import", response_model=ImportResult)
+@app.post("/api/import", response_model=ImportJobAccepted | ImportResult)
 def trigger_import(
     days: int = Query(default=365, ge=1, le=3650),
+    sync: bool = Query(
+        default=False,
+        description="If true, run import inline (tests / debugging). "
+        "Default enqueues a background job.",
+    ),
     db: Session = Depends(get_db),
-) -> ImportResult:
+) -> ImportJobAccepted | ImportResult:
+    if sync:
+        try:
+            return import_historical_prices(db, days=days)
+        except Exception as exc:  # noqa: BLE001 — surface import failures cleanly
+            raise HTTPException(status_code=502, detail=f"Import failed: {exc}") from exc
+
     try:
-        return import_historical_prices(db, days=days)
-    except Exception as exc:  # noqa: BLE001 — surface import failures cleanly
-        raise HTTPException(status_code=502, detail=f"Import failed: {exc}") from exc
+        return enqueue_import_job(db, days=days)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Enqueue failed: {exc}") from exc
+
+
+@app.get("/api/import/jobs/{job_id}", response_model=ImportJobStatus)
+def import_job_status(job_id: str, db: Session = Depends(get_db)) -> ImportJobStatus:
+    job = get_job(db, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job_to_status(job)
 
 
 @app.get("/api/prices", response_model=PriceSeriesResponse)
 def get_prices(
+    response: Response,
     start: date | None = None,
     end: date | None = None,
     symbol: str = Query(default="BTC-USD"),
@@ -64,7 +93,15 @@ def get_prices(
 ) -> PriceSeriesResponse:
     if start and end and start > end:
         raise HTTPException(status_code=400, detail="start must be on or before end")
-    return query_prices(db, symbol=symbol, start=start, end=end)
+
+    cached = get_cached_prices(symbol=symbol, start=start, end=end)
+    if cached is not None:
+        response.headers["X-Cache"] = "HIT"
+        return cached
+
+    series = query_prices(db, symbol=symbol, start=start, end=end, use_cache=True)
+    response.headers["X-Cache"] = "MISS"
+    return series
 
 
 @app.get("/api/prices/stats", response_model=SeriesStats)

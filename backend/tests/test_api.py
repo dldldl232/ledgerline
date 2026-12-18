@@ -50,7 +50,7 @@ def test_get_price_stats(client: TestClient, seed_prices: list[PricePoint]) -> N
     assert body["last_price"] == 45000.0
 
 
-def test_import_endpoint(client: TestClient) -> None:
+def test_import_endpoint_sync(client: TestClient) -> None:
     fake = ImportResult(
         symbol="BTC-USD",
         fetched=2,
@@ -61,10 +61,26 @@ def test_import_endpoint(client: TestClient) -> None:
     with patch(
         "app.main.import_historical_prices", return_value=fake
     ) as mocked:
-        response = client.post("/api/import?days=30")
+        response = client.post("/api/import?days=30&sync=true")
     assert response.status_code == 200
     assert response.json()["upserted"] == 2
     mocked.assert_called_once()
+
+
+def test_import_endpoint_enqueues_job(client: TestClient, fake_redis) -> None:
+    response = client.post("/api/import?days=30")
+    assert response.status_code == 200
+    body = response.json()
+    assert "job_id" in body
+    assert body["status"] == "pending"
+    assert body["days"] == 30
+    # Job id should be on the Redis queue
+    queued = fake_redis.lrange("ledgerline:import:queue", 0, -1)
+    assert body["job_id"] in queued
+
+    status = client.get(f"/api/import/jobs/{body['job_id']}")
+    assert status.status_code == 200
+    assert status.json()["status"] == "pending"
 
 
 def test_explain_stream_fallback(

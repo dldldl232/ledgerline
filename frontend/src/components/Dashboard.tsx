@@ -11,6 +11,7 @@ import {
   fetchStats,
   streamExplanation,
   triggerImport,
+  waitForImportJob,
   type PriceSeries,
   type SeriesStats,
 } from "@/lib/api";
@@ -83,7 +84,11 @@ export function Dashboard() {
     setImporting(true);
     setError(null);
     try {
-      await triggerImport(365);
+      const accepted = await triggerImport(365);
+      const finished = await waitForImportJob(accepted.job_id);
+      if (finished.status === "failed") {
+        throw new Error(finished.error || "Import job failed");
+      }
       await loadWindow(appliedStart, appliedEnd);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Import failed");

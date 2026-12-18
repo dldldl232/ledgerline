@@ -60,12 +60,63 @@ export async function fetchStats(start?: string, end?: string): Promise<SeriesSt
   return res.json();
 }
 
-export async function triggerImport(days = 365): Promise<void> {
+export type ImportJobAccepted = {
+  job_id: string;
+  status: string;
+  days: number;
+};
+
+export type ImportJobStatus = {
+  job_id: string;
+  status: string;
+  days: number;
+  attempts: number;
+  max_attempts: number;
+  error: string | null;
+  result: {
+    symbol: string;
+    fetched: number;
+    upserted: number;
+    start: string | null;
+    end: string | null;
+  } | null;
+};
+
+export async function triggerImport(days = 365): Promise<ImportJobAccepted> {
   const res = await fetch(`${API_BASE}/api/import?days=${days}`, { method: "POST" });
   if (!res.ok) {
     const detail = await res.text();
     throw new Error(detail || `Import failed (${res.status})`);
   }
+  return res.json();
+}
+
+export async function fetchImportJob(jobId: string): Promise<ImportJobStatus> {
+  const res = await fetch(`${API_BASE}/api/import/jobs/${jobId}`, { cache: "no-store" });
+  if (!res.ok) {
+    const detail = await res.text();
+    throw new Error(detail || `Job status failed (${res.status})`);
+  }
+  return res.json();
+}
+
+/** Poll a background import until succeeded/failed. */
+export async function waitForImportJob(
+  jobId: string,
+  {
+    intervalMs = 750,
+    timeoutMs = 120_000,
+  }: { intervalMs?: number; timeoutMs?: number } = {},
+): Promise<ImportJobStatus> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const status = await fetchImportJob(jobId);
+    if (status.status === "succeeded" || status.status === "failed") {
+      return status;
+    }
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  throw new Error(`Import job ${jobId} timed out after ${timeoutMs}ms`);
 }
 
 export async function streamExplanation(
