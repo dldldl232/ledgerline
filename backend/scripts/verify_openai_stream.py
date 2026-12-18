@@ -5,6 +5,9 @@ Requires OPENAI_API_KEY in the environment. Never prints the key.
 Streams a short descriptive narration for a fixed date window and writes a
 redacted snippet to stdout / optional --out path.
 
+A successful run REQUIRES upstream OpenAI (source=openai). Deterministic
+fallback counts as failure even when a key is present but the API errors.
+
 Usage:
   cd backend
   PYTHONPATH=. python scripts/verify_openai_stream.py
@@ -29,6 +32,7 @@ from app.config import Settings, get_settings  # noqa: E402
 from app.schemas import PricePointOut, SeriesStats  # noqa: E402
 from app.services.explain import (  # noqa: E402
     SYSTEM_PROMPT,
+    OpenAIUnavailableError,
     stream_openai_explanation,
 )
 
@@ -56,7 +60,8 @@ def _window_fixture() -> tuple[SeriesStats, list[PricePointOut]]:
     return stats, points
 
 
-async def run_verify() -> str:
+async def run_verify() -> tuple[str, str]:
+    """Return (source, text). Fails unless source is openai."""
     get_settings.cache_clear()
     settings = Settings()
     if not settings.openai_api_key:
@@ -70,18 +75,35 @@ async def run_verify() -> str:
         raise SystemExit("SYSTEM_PROMPT missing trading-advice prohibition")
 
     stats, points = _window_fixture()
+    source_out: list[str] = []
     chunks: list[str] = []
-    async for chunk in stream_openai_explanation(
-        stats=stats, points=points, settings=settings
-    ):
-        chunks.append(chunk)
-        print(chunk, end="", flush=True)
+    try:
+        async for chunk in stream_openai_explanation(
+            stats=stats,
+            points=points,
+            settings=settings,
+            require_openai=True,
+            source_out=source_out,
+        ):
+            chunks.append(chunk)
+            print(chunk, end="", flush=True)
+    except OpenAIUnavailableError as exc:
+        raise SystemExit(
+            f"FAIL: verify requires upstream OpenAI; fallback used instead ({exc})"
+        ) from exc
     print()
+
+    source = source_out[0] if source_out else "unknown"
+    if source != "openai":
+        raise SystemExit(
+            f"FAIL: expected X-Explanation-Source equivalent source=openai, got {source!r}. "
+            "Deterministic fallback is not a successful verify."
+        )
 
     text = "".join(chunks).strip()
     if len(text) < 40:
         raise SystemExit(f"Unexpected short response ({len(text)} chars)")
-    return text
+    return source, text
 
 
 def main() -> None:
@@ -93,11 +115,11 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    text = asyncio.run(run_verify())
+    source, text = asyncio.run(run_verify())
     snippet = text[:400] + ("…" if len(text) > 400 else "")
     key_present = bool(os.environ.get("OPENAI_API_KEY"))
     report = (
-        f"source=openai\n"
+        f"source={source}\n"
         f"window=2024-01-01→2024-02-29\n"
         f"model={os.environ.get('OPENAI_MODEL', 'gpt-4o-mini')}\n"
         f"OPENAI_API_KEY_set={key_present}\n"

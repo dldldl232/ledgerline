@@ -101,6 +101,10 @@ async def stream_text_chunks(
             await asyncio.sleep(delay_s)
 
 
+class OpenAIUnavailableError(RuntimeError):
+    """Raised when upstream OpenAI is required but fallback would be used."""
+
+
 def explanation_source(settings: Settings | None = None) -> str:
     """Return 'openai' when OPENAI_API_KEY is configured, else 'fallback'."""
     cfg = settings or get_settings()
@@ -134,16 +138,37 @@ async def stream_openai_explanation(
     stats: SeriesStats,
     points: list[PricePointOut],
     settings: Settings | None = None,
+    require_openai: bool = False,
+    source_out: list[str] | None = None,
 ) -> AsyncIterator[str]:
     """Stream explanation chunks from OpenAI when OPENAI_API_KEY is set.
 
     Env var: OPENAI_API_KEY (required for live model streaming).
     Optional: OPENAI_MODEL (default gpt-4o-mini).
-    Without a key, streams a deterministic descriptive fallback.
+    Without a key (or on upstream errors), streams a deterministic fallback
+    unless ``require_openai=True``, which raises ``OpenAIUnavailableError``.
+
+    When ``source_out`` is provided, appends the actual source used:
+    ``\"openai\"`` or ``\"fallback\"``.
     """
     cfg = settings or get_settings()
-    if not cfg.openai_api_key:
+
+    def _record(source: str) -> None:
+        if source_out is not None:
+            source_out.clear()
+            source_out.append(source)
+
+    async def _fallback(reason: str) -> AsyncIterator[str]:
+        if require_openai:
+            raise OpenAIUnavailableError(
+                f"Upstream OpenAI required but fallback would be used: {reason}"
+            )
+        _record("fallback")
         async for chunk in stream_text_chunks(build_fallback_narrative(stats, points)):
+            yield chunk
+
+    if not cfg.openai_api_key:
+        async for chunk in _fallback("OPENAI_API_KEY is not set"):
             yield chunk
         return
 
@@ -161,12 +186,14 @@ async def stream_openai_explanation(
                 json=payload,
             ) as response:
                 if response.status_code >= 400:
-                    async for chunk in stream_text_chunks(
-                        build_fallback_narrative(stats, points)
+                    body = (await response.aread())[:200].decode("utf-8", errors="replace")
+                    async for chunk in _fallback(
+                        f"HTTP {response.status_code}: {body}"
                     ):
                         yield chunk
                     return
 
+                _record("openai")
                 async for line in response.aiter_lines():
                     if not line.startswith("data: "):
                         continue
@@ -184,6 +211,8 @@ async def stream_openai_explanation(
                     )
                     if delta:
                         yield delta
-    except httpx.HTTPError:
-        async for chunk in stream_text_chunks(build_fallback_narrative(stats, points)):
+    except OpenAIUnavailableError:
+        raise
+    except httpx.HTTPError as exc:
+        async for chunk in _fallback(f"transport error: {exc}"):
             yield chunk
